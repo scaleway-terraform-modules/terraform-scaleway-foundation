@@ -625,8 +625,9 @@ ensure_application_policy() {
 
   local attached=true rules_ok=true current
   [[ "$(printf '%s' "${matches}" | cut -d'|' -f3)" == "${APPLICATION_ID}" ]] || attached=false
+  # Organization rules have no ProjectIDs, and range fails on a missing list.
   current="$(scw_read iam rule list policy-id="${policy_id}" \
-    -o template='{{ .PermissionSetsScopeType }}|{{ range .ProjectIDs }}{{ . }} {{ end }}|{{ range .PermissionSetNames }}{{ . }} {{ end }}|{{ .Deny }}|{{ .Condition }}' |
+    -o template='{{ .PermissionSetsScopeType }}|{{ if .ProjectIDs }}{{ range .ProjectIDs }}{{ . }} {{ end }}{{ end }}|{{ range .PermissionSetNames }}{{ . }} {{ end }}|{{ .Deny }}|{{ .Condition }}' |
     normalize_policy_rules)"
   [[ "${current}" == "$(expected_policy_rules | normalize_policy_rules)" ]] || rules_ok=false
 
