@@ -2,6 +2,19 @@
 # them to find the resources created by the script. The Organization is the one set in
 # the provider configuration.
 
+variable "audit_trail_to_cockpit" {
+  type        = bool
+  description = "Whether to forward the Audit Trail events of the whole Organization to the Cockpit of the bootstrap Project. Replaces their current destination, if any. Set to `false` if `scripts/bootstrap.sh` was run with the `--no-audit-trail-to-cockpit` option. Must be `false` with `use_default_project`."
+  default     = true
+  nullable    = false
+
+  # The events show the activity of the whole Organization.
+  validation {
+    condition     = !(var.audit_trail_to_cockpit && var.use_default_project)
+    error_message = "'audit_trail_to_cockpit' must be false with 'use_default_project': everyone with access to the Cockpit of the default Project could otherwise read the activity of the whole Organization."
+  }
+}
+
 variable "budget" {
   type = object({
     limit             = number

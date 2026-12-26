@@ -30,10 +30,11 @@ module "foundation" {
   version = "~> 0.2.0"
 
   # Only if scripts/bootstrap.sh was run with other values than the defaults:
-  # name                = "tf-foundation"
-  # region              = "fr-par"
-  # use_default_project = false
-  # state_retention     = 90
+  # name                   = "tf-foundation"
+  # region                 = "fr-par"
+  # use_default_project    = false
+  # state_retention        = 90
+  # audit_trail_to_cockpit = true
 }
 ```
 
@@ -101,18 +102,36 @@ Alerts can also be emailed to extra addresses, such as a shared mailbox, and sen
 
 See the [budget example](examples/budget/README.md) for the settings, how alerts work, and how to import a budget already created in the Scaleway console.
 
+### Audit Trail in Cockpit
+
+By default, the module forwards the [Audit Trail](https://www.scaleway.com/en/docs/audit-trail/) events of the whole Organization to the Cockpit of the bootstrap Project.
+The events can then be queried in Grafana, in the `Scaleway Logs` data source, including the content of the requests: for example, which application a new API key is for.
+
+To disable the forwarding, set the `audit_trail_to_cockpit` input to `false`, and see [the matching option of the bootstrap script](docs/bootstrap.md#audit-trail-forwarding).
+
+> [!WARNING]
+> An Organization has a single destination for its Audit Trail events, and the module replaces the one already set, without any mention of it in the plan.
+> If the events already go to the Cockpit of another Project, set the input to `false` to keep it.
+
+- Everyone with access to the Cockpit of the bootstrap Project can read the activity of the whole Organization. This is why the input must be `false` with `use_default_project`.
+- Cockpit keeps these logs for 7 days by default.
+- Setting the input to `false` stops the forwarding, and keeps the events already forwarded.
+
+The module does not create alerts on these events.
+
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement_terraform) | >= 1.11 |
-| <a name="requirement_scaleway"></a> [scaleway](#requirement_scaleway) | >= 2.79.0 |
+| <a name="requirement_scaleway"></a> [scaleway](#requirement_scaleway) | >= 2.96.0 |
 
 ## Resources
 
 | Name | Type |
 |------|------|
+| [scaleway_audit_trail_trail.this](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/audit_trail_trail) | resource |
 | [scaleway_billing_budget.this](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/billing_budget) | resource |
 | [scaleway_billing_budget_alert.this](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/billing_budget_alert) | resource |
 | [scaleway_billing_budget_alert_notification.email](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/billing_budget_alert_notification) | resource |
@@ -130,6 +149,7 @@ See the [budget example](examples/budget/README.md) for the settings, how alerts
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
+| <a name="input_audit_trail_to_cockpit"></a> [audit_trail_to_cockpit](#input_audit_trail_to_cockpit) | Whether to forward the Audit Trail events of the whole Organization to the Cockpit of the bootstrap Project. Replaces their current destination, if any. Set to `false` if `scripts/bootstrap.sh` was run with the `--no-audit-trail-to-cockpit` option. Must be `false` with `use_default_project`. | `bool` | `true` | no |
 | <a name="input_budget"></a> [budget](#input_budget) | Monthly spending limit of the Organization, in euros (`limit`), and the thresholds at which the members of the `Billing Administrators` group are notified by email (`thresholds`, default `[80, 95, 100]`). Thresholds are percentages of the limit, greater than 0 and up to 100, the range accepted by Scaleway budget alerts, with at least one and at most 10 of them. `additional_emails` (default `[]`) adds email addresses notified along with the group. `enabled` (default `true`) disables the budget without deleting it. The group must have at least one user with an email address, even when the budget is disabled. Leave null to manage no budget. | ```object({ limit = number additional_emails = optional(list(string), []) enabled = optional(bool, true) thresholds = optional(list(number), [80, 95, 100]) })``` | `null` | no |
 | <a name="input_budget_webhook_urls"></a> [budget_webhook_urls](#input_budget_webhook_urls) | URLs called by every budget alert, in addition to the emails: Scaleway sends them a JSON POST request with the threshold reached. They must use HTTPS. Sensitive, as the URL is the only protection of a webhook. Requires `budget`. | `list(string)` | `[]` | no |
 | <a name="input_name"></a> [name](#input_name) | Name of the bootstrap resources: the `--name` option of `scripts/bootstrap.sh`. | `string` | `"tf-foundation"` | no |

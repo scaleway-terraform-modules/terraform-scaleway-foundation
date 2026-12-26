@@ -84,3 +84,20 @@ Use the same script options on every run, and the matching module inputs.
 12. Run the script again, then `terraform plan`.
 
     Expected: the script creates the policy again, and the plan shows no changes, and no warnings.
+
+13. Disable the forwarding of the Audit Trail events: set `audit_trail_to_cockpit` to `false` in the test configuration, run `terraform apply`, then the script:
+
+    ```bash
+    scripts/bootstrap.sh --organization-id <organization-id> --no-audit-trail-to-cockpit
+    ```
+
+    Expected: the apply only destroys `scaleway_audit_trail_trail.this[0]`. The script warns that the application loses the right, only sets the rules of the policy, and prints `audit_trail_to_cockpit = false` in the module inputs.
+
+14. Run `terraform plan`.
+
+    Expected: no changes, and no warnings.
+
+15. Enable the forwarding again: run the script without the option, restore `audit_trail_to_cockpit` in the test configuration, run `terraform apply`, then `terraform plan`.
+
+    Expected: the script only sets the rules of the policy, the apply only creates `scaleway_audit_trail_trail.this[0]`, and the plan shows no changes, and no warnings.
+    The next events, such as the creation of an IAM application, appear within a few minutes in the `Scaleway Logs` data source of the Cockpit of the bootstrap Project.
