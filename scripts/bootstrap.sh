@@ -456,7 +456,7 @@ ensure_bucket() {
       scw_write object bucket update name="${BUCKET_NAME}" project-id="${PROJECT_ID}" region="${REGION}" \
         enable-versioning=true acl=private tags.0="${OWNER_TAG}" >/dev/null
     fi
-  elif printf '%s' "${output}" | grep -qiE 'NoSuchBucket|not ?found|404'; then
+  elif grep -qiE 'NoSuchBucket|not ?found|404' <<<"${output}"; then
     change "create bucket '${BUCKET_NAME}' with versioning"
     scw_write object bucket create name="${BUCKET_NAME}" project-id="${PROJECT_ID}" region="${REGION}" \
       enable-versioning=true acl=private tags.0="${OWNER_TAG}" >/dev/null
@@ -521,7 +521,7 @@ ensure_bucket_lifecycle() {
     if output="$(scw_read object bucket-lifecycle get "${BUCKET_NAME}" project-id="${PROJECT_ID}" region="${REGION}" 2>&1)"; then
       current="$(lifecycle_retention "${output}")"
       [[ -n "${current}" ]] || warn "The lifecycle rules of the bucket were not set by this script: they will be replaced."
-    elif ! printf '%s' "${output}" | grep -qiE 'NoSuchLifecycleConfiguration|lifecycle configuration does not exist'; then
+    elif ! grep -qiE 'NoSuchLifecycleConfiguration|lifecycle configuration does not exist' <<<"${output}"; then
       die "Cannot read the lifecycle rules of bucket '${BUCKET_NAME}': ${output}"
     fi
   fi
