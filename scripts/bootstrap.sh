@@ -26,7 +26,7 @@
 #
 # Usage: scripts/bootstrap.sh --organization-id <id> [--name <name>] [--profile <name>]
 #          [--region <region>] [--use-default-project] [--state-retention <days|never>]
-#          [--dry-run] [--yes]
+#          [--no-audit-trail-to-cockpit] [--dry-run] [--yes]
 #
 # Requirements: bash >= 3.2, scw CLI >= 2.65.
 
@@ -44,6 +44,9 @@ readonly ADMIN_GROUP_NAME="Administrators"
 # the module grants the application full access to the bucket: these sets limit it.
 readonly TERRAFORM_ORGANIZATION_PERMISSION_SETS="BillingManager IAMApplicationReadOnly IAMGroupReadOnly IAMUserReadOnly ProjectReadOnly"
 readonly TERRAFORM_PROJECT_PERMISSION_SETS="ObjectStorageBucketPolicyFullAccess ObjectStorageBucketsRead ObjectStorageObjectsDelete ObjectStorageObjectsRead ObjectStorageObjectsWrite SecretManagerReadOnly"
+# Added to the Organization sets, except with --no-audit-trail-to-cockpit. Scaleway has no
+# narrower set to change where the Audit Trail events are forwarded.
+readonly TERRAFORM_AUDIT_TRAIL_PERMISSION_SET="AuditTrailFullAccess"
 
 # Lifecycle of the state bucket. Old versions of the state are kept long enough to
 # restore a state broken by an apply noticed late, at least a monthly cycle.
@@ -65,6 +68,7 @@ REGION=""
 PROFILE=""
 USE_DEFAULT_PROJECT=false
 STATE_RETENTION=""
+AUDIT_TRAIL_TO_COCKPIT=true
 DRY_RUN=false
 ASSUME_YES=false
 
@@ -182,6 +186,12 @@ Options:
                           after being replaced, ${MIN_STATE_RETENTION} at least, or "never" to never expire
                           them. Defaults to the current retention of the bucket, then to
                           ${DEFAULT_STATE_RETENTION}: only needed to change it.
+  --no-audit-trail-to-cockpit
+                          Do not grant Terraform the right (${TERRAFORM_AUDIT_TRAIL_PERMISSION_SET}) to forward
+                          the Audit Trail events of the Organization to the Cockpit of the
+                          "<name>" Project, as the module does by default. Set its
+                          "audit_trail_to_cockpit" input to false. Required with
+                          --use-default-project.
   --dry-run               Only read the current state and show what would change.
   --yes                   Do not ask for confirmation before making changes.
   -h, --help              Show this help.
@@ -214,6 +224,7 @@ parse_args() {
       --region=*) REGION="${1#*=}" && shift ;;
       --state-retention=*) STATE_RETENTION="${1#*=}" && shift ;;
       --use-default-project) USE_DEFAULT_PROJECT=true && shift ;;
+      --no-audit-trail-to-cockpit) AUDIT_TRAIL_TO_COCKPIT=false && shift ;;
       --dry-run) DRY_RUN=true && shift ;;
       --yes) ASSUME_YES=true && shift ;;
       -h | --help) usage && exit 0 ;;
@@ -237,6 +248,9 @@ parse_args() {
       die "Invalid --state-retention '${STATE_RETENTION}': use a number of days, ${MIN_STATE_RETENTION} at least, or 'never'."
     fi
     STATE_RETENTION=$((10#${STATE_RETENTION}))
+  fi
+  if [[ "${AUDIT_TRAIL_TO_COCKPIT}" == true && "${USE_DEFAULT_PROJECT}" == true ]]; then
+    die "--use-default-project requires --no-audit-trail-to-cockpit: everyone with access to the Cockpit of the default Project could otherwise read the activity of the whole Organization."
   fi
 }
 
@@ -353,6 +367,11 @@ confirm() {
     warn "With --use-default-project, the admin API key is stored in the default Project: everyone with access to secrets in that Project can read it and act as an Organization admin."
   else
     info "Project:      ${PROJECT_NAME}"
+  fi
+  if [[ "${AUDIT_TRAIL_TO_COCKPIT}" == true ]]; then
+    info "Audit Trail:  Terraform may forward the events to Cockpit"
+  else
+    info "Audit Trail:  Terraform may not forward the events to Cockpit"
   fi
   if [[ "${DRY_RUN}" == true ]]; then
     info "Mode:         dry-run (nothing will be changed)"
@@ -559,10 +578,16 @@ ensure_application() {
   fi
 }
 
+# Organization permission sets of the Terraform application, for the options of this run.
+organization_permission_sets() {
+  printf '%s' "${TERRAFORM_ORGANIZATION_PERMISSION_SETS}"
+  [[ "${AUDIT_TRAIL_TO_COCKPIT}" != true ]] || printf ' %s' "${TERRAFORM_AUDIT_TRAIL_PERMISSION_SET}"
+}
+
 # Rules of the policy of the Terraform application, one per line, normalized for
 # comparison: scope type, Projects, permission sets, deny, condition.
 expected_policy_rules() {
-  printf 'organization||%s|false|\n' "${TERRAFORM_ORGANIZATION_PERMISSION_SETS}"
+  printf 'organization||%s|false|\n' "$(organization_permission_sets)"
   printf 'projects|%s|%s|false|\n' "${PROJECT_ID}" "${TERRAFORM_PROJECT_PERMISSION_SETS}"
 }
 
@@ -581,7 +606,7 @@ normalize_policy_rules() {
 # Arguments of scw setting the rules of the policy.
 policy_rule_args() {
   local i=0 set
-  for set in ${TERRAFORM_ORGANIZATION_PERMISSION_SETS}; do
+  for set in $(organization_permission_sets); do
     printf 'rules.0.permission-set-names.%s=%s\n' "${i}" "${set}"
     i=$((i + 1))
   done
@@ -640,6 +665,9 @@ ensure_application_policy() {
     scw_write iam policy update policy-id="${policy_id}" application-id="${APPLICATION_ID}" >/dev/null
   fi
   if [[ "${rules_ok}" != true ]]; then
+    if [[ "${AUDIT_TRAIL_TO_COCKPIT}" != true && "${current}" == *"${TERRAFORM_AUDIT_TRAIL_PERMISSION_SET}"* ]]; then
+      warn "With --no-audit-trail-to-cockpit, '${APPLICATION_NAME}' loses the right to manage the forwarding of the Audit Trail events. If the module still forwards them, its next plan fails: run this script again without the option, apply the module with audit_trail_to_cockpit = false, then use the option."
+    fi
     change "set the rules of policy '${POLICY_NAME}': the rights '${APPLICATION_NAME}' needs, and nothing else"
     scw_write iam rule update policy-id="${policy_id}" "${rule_args[@]}" >/dev/null
   fi
@@ -853,10 +881,11 @@ Module inputs, matching the options of this run:
     source = "scaleway-terraform-modules/foundation/scaleway"
     # version: use the constraint of the README's usage example
 
-    name                = "${NAME}"
-    region              = "${REGION}"
-    use_default_project = ${USE_DEFAULT_PROJECT}
-    state_retention     = ${retention}
+    name                   = "${NAME}"
+    region                 = "${REGION}"
+    use_default_project    = ${USE_DEFAULT_PROJECT}
+    state_retention        = ${retention}
+    audit_trail_to_cockpit = ${AUDIT_TRAIL_TO_COCKPIT}
   }
 EOF
 }

@@ -49,6 +49,7 @@ The IAM policy of the application only grants what the module needs:
 | Organization | `ProjectReadOnly` | Finding the bootstrap Project. |
 | Organization | `IAMApplicationReadOnly`, `IAMGroupReadOnly`, `IAMUserReadOnly` | Reading the Terraform application, the `Administrators` and `Billing Administrators` groups, and the email addresses of their users. |
 | Organization | `BillingManager` | Managing the budget. Granted even without a budget, and broader than needed: Scaleway has no permission set for budgets only. |
+| Organization | `AuditTrailFullAccess`, except with `--no-audit-trail-to-cockpit` | [Forwarding the Audit Trail events](#audit-trail-forwarding) to Cockpit. |
 | Bootstrap Project | `ObjectStorageBucketsRead`, `ObjectStorageBucketPolicyFullAccess` | Reading the configuration of the state bucket, and managing its policy. |
 | Bootstrap Project | `ObjectStorageObjectsRead`, `ObjectStorageObjectsWrite`, `ObjectStorageObjectsDelete` | Reading and writing the Terraform state and its lock file. |
 | Bootstrap Project | `SecretManagerReadOnly` | Checking that the secret holding the API key is protected, without reading the key. |
@@ -63,6 +64,23 @@ Object Storage rights cannot be limited to a bucket by IAM: they cover every buc
 Earlier versions of the script made the application a member of the `Administrators` group instead, with full rights on the Organization: the script now removes this membership.
 When upgrading, apply the module of the new version first, so that the state bucket policy grants the application access to the bucket, then run the script.
 If the script runs first, Terraform cannot read the state bucket anymore: an Organization admin can repair it with `terraform apply`, using their own credentials.
+
+### Audit Trail forwarding
+
+By default, the module forwards the Audit Trail events of the Organization to the Cockpit of the bootstrap Project (see the [module documentation](../README.md#audit-trail-in-cockpit)).
+The script grants the application the right this needs, unless it runs with `--no-audit-trail-to-cockpit`:
+
+- to disable the forwarding, apply the module with `audit_trail_to_cockpit = false`, then run the script with the option;
+- to enable it again, run the script without the option, then apply the module with `true`.
+
+Keep the option on every run while the forwarding is disabled: a run without it grants the right again.
+The option is required with `--use-default-project`: everyone with access to the Cockpit of the `default` Project could otherwise read the activity of the whole Organization.
+When upgrading from version 0.2, which had no forwarding, run the script before applying the module, or the apply fails for lack of this right.
+The script never changes the forwarding itself.
+
+> [!WARNING]
+> The right covers the whole of Audit Trail: with the Terraform API key, the forwarding can also be stopped or sent to another Project.
+> In our tests, these changes were not recorded in Audit Trail. The next `terraform plan` shows them, unless they were reverted in the meantime.
 
 ### Using the default Project
 
@@ -113,7 +131,7 @@ scripts/bootstrap.sh --organization-id <organization-id>
 ```
 
 `--organization-id` is required and must match the Organization of the credentials in use.
-Add `--name <name>` and `--use-default-project` as needed, and keep them identical on every run.
+Add `--name <name>`, `--use-default-project` and `--no-audit-trail-to-cockpit` as needed, and keep them identical on every run.
 `--state-retention` is only needed to change the [state retention](#state-retention).
 The script shows who it is acting as and asks for confirmation before making changes; use `--yes` to skip the confirmation in non-interactive runs.
 Run `scripts/bootstrap.sh --help` for all options.
@@ -183,6 +201,7 @@ The script prints them at the end of a run, in a `module` block: it must be upda
 | `--region` | `region` | `fr-par` | Region of the state bucket and of the secret. |
 | `--use-default-project` | `use_default_project` | `false` | Project holding the bucket and the secret: `<name>`, or the `default` Project, whose ID is the Organization ID. |
 | `--state-retention` | `state_retention` | `90` | Retention of old state versions, `30` days at least, or `never`. |
+| `--no-audit-trail-to-cockpit` | `audit_trail_to_cockpit = false` | `true` | Forwarding of the Audit Trail events to Cockpit: the script grants the right, the module enables the forwarding. Must be disabled with the `default` Project. |
 
 Both sides build the same names from these values:
 
