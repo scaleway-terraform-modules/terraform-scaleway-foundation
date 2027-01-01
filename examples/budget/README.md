@@ -32,7 +32,7 @@ If a budget was already created in the Scaleway console, import it before the fi
 
 1. Bootstrap the Organization with `scripts/bootstrap.sh`, using its default options.
 2. Make sure the `Billing Administrators` group has at least one user.
-3. Follow the steps of the [basic example](../basic/README.md) to configure the backend and the provider.
+3. Follow the steps of the [basic example](../basic/README.md) to configure the backend, the provider and what the Audit Trail alerts need, which are enabled here too.
 
 Then:
 
