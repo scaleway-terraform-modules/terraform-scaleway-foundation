@@ -2,6 +2,13 @@
 # them to find the resources created by the script. The Organization is the one set in
 # the provider configuration.
 
+variable "audit_trail_alerts" {
+  type        = bool
+  description = "Whether to email the users of the `Administrators` group when an API key is created for the Terraform application, when this application is changed or a policy is attached to it, and when the members of `Administrators` change. Replaces the alert contacts of the Cockpit of the bootstrap Project, if any. Requires `curl` and the `SCW_SECRET_KEY` environment variable where Terraform runs. No effect if `audit_trail_to_cockpit` is `false`."
+  default     = true
+  nullable    = false
+}
+
 variable "audit_trail_to_cockpit" {
   type        = bool
   description = "Whether to forward the Audit Trail events of the whole Organization to the Cockpit of the bootstrap Project. Replaces their current destination, if any. Set to `false` if `scripts/bootstrap.sh` was run with the `--no-audit-trail-to-cockpit` option. Must be `false` with `use_default_project`."

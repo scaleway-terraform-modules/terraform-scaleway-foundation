@@ -60,14 +60,14 @@ The S3 backend and the Scaleway provider read it from different variables, so se
 | `AWS_ACCESS_KEY_ID` | S3 backend | `access_key` field of the secret |
 | `AWS_SECRET_ACCESS_KEY` | S3 backend | `secret_key` field of the secret |
 | `SCW_ACCESS_KEY` | Scaleway provider | `access_key` field of the secret |
-| `SCW_SECRET_KEY` | Scaleway provider | `secret_key` field of the secret |
+| `SCW_SECRET_KEY` | Scaleway provider, [Audit Trail alerts](#audit-trail-alerts) | `secret_key` field of the secret |
 | `SCW_DEFAULT_ORGANIZATION_ID` | Scaleway provider | ID of the Organization |
 
 The S3 backend ignores the `SCW_*` variables, and the Scaleway provider ignores the `AWS_*` ones.
-The provider settings can also come from its arguments or from a `scw` profile instead.
+The provider settings can also come from its arguments or from a `scw` profile instead, except `SCW_SECRET_KEY`, which the Audit Trail alerts need as an environment variable.
 
 > [!IMPORTANT]
-> The API key can manage billing, including payment information, read IAM and the Projects of the Organization, and read and change the Terraform state: see the [rights of the Terraform application](docs/bootstrap.md#rights-of-the-terraform-application).
+> The API key can manage billing, including payment information, read IAM and the Projects of the Organization, manage the Audit Trail and its alerts, and read and change the Terraform state: see the [rights of the Terraform application](docs/bootstrap.md#rights-of-the-terraform-application).
 > Only give access to the secret, and to the CI secrets holding the key, to Organization admins.
 
 ### Terraform state bucket policy
@@ -117,7 +117,37 @@ To disable the forwarding, set the `audit_trail_to_cockpit` input to `false`, an
 - Cockpit keeps these logs for 7 days by default.
 - Setting the input to `false` stops the forwarding, and keeps the events already forwarded.
 
-The module does not create alerts on these events.
+### Audit Trail alerts
+
+By default, the module also emails the users of the `Administrators` group when, in the forwarded events:
+
+- an API key is created for the Terraform application (`<name>-ci`);
+- this application is changed or deleted, or a policy is attached to it;
+- the members of the `Administrators` group change.
+
+Alerts usually fire one to three minutes after the event. Cockpit can group several of them in one email.
+
+To disable them, set the `audit_trail_alerts` input to `false`. They are also disabled with `audit_trail_to_cockpit = false`.
+
+The Scaleway provider cannot create alert rules: the module calls the API of Cockpit with `curl`.
+Where Terraform runs, it needs `sh`, `curl` and the `SCW_SECRET_KEY` environment variable, even when the provider gets its credentials another way.
+
+Cockpit stores the alert rules in the `Scaleway Logs` data source of the bootstrap Project, in `fr-par`, which only exists once a first log has been received there.
+With the state bucket in `fr-par`, it already exists: the logs of the bucket create it.
+With the bucket in another region, enabling the alert manager creates it, by recording an Audit Trail event. The `terraform apply` enabling the alerts then pauses for 40 seconds in total: 30 seconds for the forwarding to work, and 10 seconds for Cockpit to create the data source.
+
+If Terraform fails with `no data source found matching the specified criteria`, these pauses were too short. Record another event, for example by creating then deleting an IAM application, and run `terraform apply` again.
+
+- Before removing the module from your configuration, set `audit_trail_alerts` to `false` and apply. Otherwise the alert rules stay in Cockpit.
+- The module replaces the alert contacts of the Cockpit of the bootstrap Project. After changing the members of `Administrators`, run `terraform apply` to update them.
+- The module warns on every plan if the alert rules were changed or deleted outside Terraform.
+- Running `scripts/bootstrap.sh` can trigger an alert, for example when it replaces the API key.
+
+These alerts do not see everything:
+
+- Audit Trail does not record who reads a secret: reading the Terraform API key in Secret Manager triggers no alert.
+- Changing the rules of a policy already attached to the application, or adding the application to a group other than `Administrators`, triggers no alert.
+- Anyone holding the Terraform API key can disable the alerts.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -125,7 +155,9 @@ The module does not create alerts on these events.
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement_terraform) | >= 1.11 |
+| <a name="requirement_local"></a> [local](#requirement_local) | >= 2.6.0 |
 | <a name="requirement_scaleway"></a> [scaleway](#requirement_scaleway) | >= 2.96.0 |
+| <a name="requirement_time"></a> [time](#requirement_time) | >= 0.9.0 |
 
 ## Resources
 
@@ -136,12 +168,19 @@ The module does not create alerts on these events.
 | [scaleway_billing_budget_alert.this](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/billing_budget_alert) | resource |
 | [scaleway_billing_budget_alert_notification.email](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/billing_budget_alert_notification) | resource |
 | [scaleway_billing_budget_alert_notification.webhook](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/billing_budget_alert_notification) | resource |
+| [scaleway_cockpit_alert_manager.this](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/cockpit_alert_manager) | resource |
 | [scaleway_object_bucket_policy.tfstate](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/resources/object_bucket_policy) | resource |
+| [terraform_data.audit_trail_alert_rules](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
+| [time_sleep.audit_trail_forwarding](https://registry.terraform.io/providers/hashicorp/time/latest/docs/resources/sleep) | resource |
+| [time_sleep.audit_trail_logs_source](https://registry.terraform.io/providers/hashicorp/time/latest/docs/resources/sleep) | resource |
+| [local_command.audit_trail_alert_rules](https://registry.terraform.io/providers/hashicorp/local/latest/docs/data-sources/command) | data source |
 | [scaleway_account_project.foundation](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/data-sources/account_project) | data source |
 | [scaleway_account_projects.organization](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/data-sources/account_projects) | data source |
+| [scaleway_cockpit_source.audit_trail](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/data-sources/cockpit_source) | data source |
 | [scaleway_iam_application.foundation](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/data-sources/iam_application) | data source |
 | [scaleway_iam_group.administrators](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/data-sources/iam_group) | data source |
 | [scaleway_iam_group.billing_administrators](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/data-sources/iam_group) | data source |
+| [scaleway_iam_user.administrators](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/data-sources/iam_user) | data source |
 | [scaleway_iam_user.billing_administrators](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/data-sources/iam_user) | data source |
 | [scaleway_object_bucket.tfstate](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs/data-sources/object_bucket) | data source |
 
@@ -149,6 +188,7 @@ The module does not create alerts on these events.
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
+| <a name="input_audit_trail_alerts"></a> [audit_trail_alerts](#input_audit_trail_alerts) | Whether to email the users of the `Administrators` group when an API key is created for the Terraform application, when this application is changed or a policy is attached to it, and when the members of `Administrators` change. Replaces the alert contacts of the Cockpit of the bootstrap Project, if any. Requires `curl` and the `SCW_SECRET_KEY` environment variable where Terraform runs. No effect if `audit_trail_to_cockpit` is `false`. | `bool` | `true` | no |
 | <a name="input_audit_trail_to_cockpit"></a> [audit_trail_to_cockpit](#input_audit_trail_to_cockpit) | Whether to forward the Audit Trail events of the whole Organization to the Cockpit of the bootstrap Project. Replaces their current destination, if any. Set to `false` if `scripts/bootstrap.sh` was run with the `--no-audit-trail-to-cockpit` option. Must be `false` with `use_default_project`. | `bool` | `true` | no |
 | <a name="input_budget"></a> [budget](#input_budget) | Monthly spending limit of the Organization, in euros (`limit`), and the thresholds at which the members of the `Billing Administrators` group are notified by email (`thresholds`, default `[80, 95, 100]`). Thresholds are percentages of the limit, greater than 0 and up to 100, the range accepted by Scaleway budget alerts, with at least one and at most 10 of them. `additional_emails` (default `[]`) adds email addresses notified along with the group. `enabled` (default `true`) disables the budget without deleting it. The group must have at least one user with an email address, even when the budget is disabled. Leave null to manage no budget. | ```object({ limit = number additional_emails = optional(list(string), []) enabled = optional(bool, true) thresholds = optional(list(number), [80, 95, 100]) })``` | `null` | no |
 | <a name="input_budget_webhook_urls"></a> [budget_webhook_urls](#input_budget_webhook_urls) | URLs called by every budget alert, in addition to the emails: Scaleway sends them a JSON POST request with the threshold reached. They must use HTTPS. Sensitive, as the URL is the only protection of a webhook. Requires `budget`. | `list(string)` | `[]` | no |
