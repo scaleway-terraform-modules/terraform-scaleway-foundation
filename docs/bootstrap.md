@@ -53,6 +53,7 @@ The IAM policy of the application only grants what the module needs:
 | Bootstrap Project | `ObjectStorageBucketsRead`, `ObjectStorageBucketPolicyFullAccess` | Reading the configuration of the state bucket, and managing its policy. |
 | Bootstrap Project | `ObjectStorageObjectsRead`, `ObjectStorageObjectsWrite`, `ObjectStorageObjectsDelete` | Reading and writing the Terraform state and its lock file. |
 | Bootstrap Project | `SecretManagerReadOnly` | Checking that the secret holding the API key is protected, without reading the key. |
+| Bootstrap Project | `ObservabilityFullAccess`, except with `--no-audit-trail-to-cockpit` | Managing the [alerts on the Audit Trail events](../README.md#audit-trail-alerts) and their contacts in Cockpit. Scaleway has no narrower permission set. |
 
 The application cannot change IAM: neither its own policy, nor its API keys.
 Its API key cannot manage other resources: the script restores the rules of the policy on every run, so manage them in another configuration, with another identity.
@@ -68,19 +69,21 @@ If the script runs first, Terraform cannot read the state bucket anymore: an Org
 ### Audit Trail forwarding
 
 By default, the module forwards the Audit Trail events of the Organization to the Cockpit of the bootstrap Project (see the [module documentation](../README.md#audit-trail-in-cockpit)).
-The script grants the application the right this needs, unless it runs with `--no-audit-trail-to-cockpit`:
+The module also creates alerts on these events (see [Audit Trail alerts](../README.md#audit-trail-alerts)).
+The script grants the application the rights this needs, unless it runs with `--no-audit-trail-to-cockpit`:
 
 - to disable the forwarding, apply the module with `audit_trail_to_cockpit = false`, then run the script with the option;
 - to enable it again, run the script without the option, then apply the module with `true`.
 
-Keep the option on every run while the forwarding is disabled: a run without it grants the right again.
+Keep the option on every run while the forwarding is disabled: a run without it grants the rights again.
 The option is required with `--use-default-project`: everyone with access to the Cockpit of the `default` Project could otherwise read the activity of the whole Organization.
-When upgrading from version 0.2, which had no forwarding, run the script before applying the module, or the apply fails for lack of this right.
-The script never changes the forwarding itself.
+When upgrading from version 0.2, which had no forwarding, run the script before applying the module, or the apply fails for lack of these rights.
+To disable only the alerts, set `audit_trail_alerts` to `false` in the module: the script has no option for them, and still grants their right.
+The script never changes the forwarding or the alerts itself.
 
 > [!WARNING]
-> The right covers the whole of Audit Trail: with the Terraform API key, the forwarding can also be stopped or sent to another Project.
-> In our tests, these changes were not recorded in Audit Trail. The next `terraform plan` shows them, unless they were reverted in the meantime.
+> The rights cover the whole of Audit Trail, and of the Cockpit of the bootstrap Project: with the Terraform API key, the forwarding can also be stopped or sent to another Project, and the alerts disabled.
+> In our tests, changes to the forwarding were not recorded in Audit Trail. The next `terraform plan` shows them, unless they were reverted in the meantime.
 
 ### Using the default Project
 
@@ -201,7 +204,7 @@ The script prints them at the end of a run, in a `module` block: it must be upda
 | `--region` | `region` | `fr-par` | Region of the state bucket and of the secret. |
 | `--use-default-project` | `use_default_project` | `false` | Project holding the bucket and the secret: `<name>`, or the `default` Project, whose ID is the Organization ID. |
 | `--state-retention` | `state_retention` | `90` | Retention of old state versions, `30` days at least, or `never`. |
-| `--no-audit-trail-to-cockpit` | `audit_trail_to_cockpit = false` | `true` | Forwarding of the Audit Trail events to Cockpit: the script grants the right, the module enables the forwarding. Must be disabled with the `default` Project. |
+| `--no-audit-trail-to-cockpit` | `audit_trail_to_cockpit = false` | `true` | Forwarding of the Audit Trail events to Cockpit: the script grants the rights, the module enables the forwarding and the alerts. The `audit_trail_alerts` input has no matching option. Must be disabled with the `default` Project. |
 
 Both sides build the same names from these values:
 

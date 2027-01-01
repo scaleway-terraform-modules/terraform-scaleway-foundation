@@ -91,7 +91,7 @@ Use the same script options on every run, and the matching module inputs.
     scripts/bootstrap.sh --organization-id <organization-id> --no-audit-trail-to-cockpit
     ```
 
-    Expected: the apply only destroys `scaleway_audit_trail_trail.this[0]`. The script warns that the application loses the right, only sets the rules of the policy, and prints `audit_trail_to_cockpit = false` in the module inputs.
+    Expected: the apply only destroys `scaleway_audit_trail_trail.this[0]`, `scaleway_cockpit_alert_manager.this[0]` and `terraform_data.audit_trail_alert_rules[0]`. The script warns that the application loses the rights, only sets the rules of the policy, and prints `audit_trail_to_cockpit = false` in the module inputs.
 
 14. Run `terraform plan`.
 
@@ -99,5 +99,19 @@ Use the same script options on every run, and the matching module inputs.
 
 15. Enable the forwarding again: run the script without the option, restore `audit_trail_to_cockpit` in the test configuration, run `terraform apply`, then `terraform plan`.
 
-    Expected: the script only sets the rules of the policy, the apply only creates `scaleway_audit_trail_trail.this[0]`, and the plan shows no changes, and no warnings.
+    Expected: the script only sets the rules of the policy, the apply only creates the three resources destroyed by step 13, and the plan shows no changes, and no warnings.
     The next events, such as the creation of an IAM application, appear within a few minutes in the `Scaleway Logs` data source of the Cockpit of the bootstrap Project.
+
+16. Trigger the alerts: create an API key for the Terraform application, attach a policy to it, and add an application to the `Administrators` group. Undo each change right after.
+
+    Expected: within a few minutes, the users of the `Administrators` group receive the three alerts by email, possibly grouped in one.
+    The same changes on another application or group trigger no alert.
+
+17. Delete the alert rules in Grafana or with the API of Cockpit, then run `terraform plan`.
+
+    Expected: a warning on the alert rules, which explains how to create them again. Do so, then run `terraform plan`: no warnings.
+
+18. Set `audit_trail_alerts` to `false` in the test configuration and run `terraform apply`, then restore it and apply again.
+
+    Expected: the first apply only destroys `scaleway_cockpit_alert_manager.this[0]` and `terraform_data.audit_trail_alert_rules[0]`, and the second one creates them again.
+    With the state bucket outside `fr-par`, both steps 13 and 18 also destroy and create two `time_sleep` resources, which pause for 40 seconds in total on creation.

@@ -47,6 +47,9 @@ readonly TERRAFORM_PROJECT_PERMISSION_SETS="ObjectStorageBucketPolicyFullAccess 
 # Added to the Organization sets, except with --no-audit-trail-to-cockpit. Scaleway has no
 # narrower set to change where the Audit Trail events are forwarded.
 readonly TERRAFORM_AUDIT_TRAIL_PERMISSION_SET="AuditTrailFullAccess"
+# Added to the Project sets in the same case, to manage the alerts on these events. Scaleway
+# has no narrower set.
+readonly TERRAFORM_ALERTS_PERMISSION_SET="ObservabilityFullAccess"
 
 # Lifecycle of the state bucket. Old versions of the state are kept long enough to
 # restore a state broken by an apply noticed late, at least a monthly cycle.
@@ -187,9 +190,10 @@ Options:
                           them. Defaults to the current retention of the bucket, then to
                           ${DEFAULT_STATE_RETENTION}: only needed to change it.
   --no-audit-trail-to-cockpit
-                          Do not grant Terraform the right (${TERRAFORM_AUDIT_TRAIL_PERMISSION_SET}) to forward
-                          the Audit Trail events of the Organization to the Cockpit of the
-                          "<name>" Project, as the module does by default. Set its
+                          Do not grant Terraform the rights (${TERRAFORM_AUDIT_TRAIL_PERMISSION_SET},
+                          ${TERRAFORM_ALERTS_PERMISSION_SET}) to forward the Audit Trail events of the
+                          Organization to the Cockpit of the "<name>" Project and to alert
+                          on them, as the module does by default. Set its
                           "audit_trail_to_cockpit" input to false. Required with
                           --use-default-project.
   --dry-run               Only read the current state and show what would change.
@@ -584,11 +588,17 @@ organization_permission_sets() {
   [[ "${AUDIT_TRAIL_TO_COCKPIT}" != true ]] || printf ' %s' "${TERRAFORM_AUDIT_TRAIL_PERMISSION_SET}"
 }
 
+# Permission sets of the Terraform application on the bootstrap Project, likewise.
+project_permission_sets() {
+  printf '%s' "${TERRAFORM_PROJECT_PERMISSION_SETS}"
+  [[ "${AUDIT_TRAIL_TO_COCKPIT}" != true ]] || printf ' %s' "${TERRAFORM_ALERTS_PERMISSION_SET}"
+}
+
 # Rules of the policy of the Terraform application, one per line, normalized for
 # comparison: scope type, Projects, permission sets, deny, condition.
 expected_policy_rules() {
   printf 'organization||%s|false|\n' "$(organization_permission_sets)"
-  printf 'projects|%s|%s|false|\n' "${PROJECT_ID}" "${TERRAFORM_PROJECT_PERMISSION_SETS}"
+  printf 'projects|%s|%s|false|\n' "${PROJECT_ID}" "$(project_permission_sets)"
 }
 
 # Normalize the rules listed by scw (same fields, lists separated by spaces): sort the
@@ -612,7 +622,7 @@ policy_rule_args() {
   done
   printf 'rules.0.organization-id=%s\n' "${ORGANIZATION_ID}"
   i=0
-  for set in ${TERRAFORM_PROJECT_PERMISSION_SETS}; do
+  for set in $(project_permission_sets); do
     printf 'rules.1.permission-set-names.%s=%s\n' "${i}" "${set}"
     i=$((i + 1))
   done
@@ -666,7 +676,7 @@ ensure_application_policy() {
   fi
   if [[ "${rules_ok}" != true ]]; then
     if [[ "${AUDIT_TRAIL_TO_COCKPIT}" != true && "${current}" == *"${TERRAFORM_AUDIT_TRAIL_PERMISSION_SET}"* ]]; then
-      warn "With --no-audit-trail-to-cockpit, '${APPLICATION_NAME}' loses the right to manage the forwarding of the Audit Trail events. If the module still forwards them, its next plan fails: run this script again without the option, apply the module with audit_trail_to_cockpit = false, then use the option."
+      warn "With --no-audit-trail-to-cockpit, '${APPLICATION_NAME}' loses the rights to manage the forwarding of the Audit Trail events and their alerts. If the module still forwards them, its next plan fails: run this script again without the option, apply the module with audit_trail_to_cockpit = false, then use the option."
     fi
     change "set the rules of policy '${POLICY_NAME}': the rights '${APPLICATION_NAME}' needs, and nothing else"
     scw_write iam rule update policy-id="${policy_id}" "${rule_args[@]}" >/dev/null
